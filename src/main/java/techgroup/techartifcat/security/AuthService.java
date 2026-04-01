@@ -1,9 +1,12 @@
 package techgroup.techartifcat.security;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import techgroup.techartifcat.dto.LoginRequestDto;
@@ -14,13 +17,18 @@ import techgroup.techartifcat.entity.UserEntity;
 import techgroup.techartifcat.repository.UserRepository;
 
 @Service
-@RequiredArgsConstructor
 public class AuthService {
 
-    private final AuthenticationManager authenticationManager;
-    private final AuthUtil authUtil;
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    @Autowired
+    private AuthenticationManager authenticationManager;
+    @Autowired
+    private AuthUtil authUtil;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    @Autowired
+    private UserDetailsService userDetailsServiceImpl;
 
     public LoginResponseDto login(LoginRequestDto loginRequestDto) {
 
@@ -28,11 +36,12 @@ public class AuthService {
                 new UsernamePasswordAuthenticationToken(loginRequestDto.getUsername(), loginRequestDto.getPassword())
         );
 
-        UserEntity user = (UserEntity) authentication.getPrincipal();
+        //UserEntity user = (UserEntity) authentication.getPrincipal();
+        UserDetails userDetails = userDetailsServiceImpl.loadUserByUsername(loginRequestDto.getUsername());
 
-        String token = authUtil.generateAccessToken(user);
+        String token = authUtil.generateToken(userDetails.getUsername());
 
-        return new LoginResponseDto(token, user.getId());
+        return new LoginResponseDto(token, userDetails.getUsername());
     }
 
     public UserEntity signUpInternal(SignUpRequestDto signupRequestDto) {

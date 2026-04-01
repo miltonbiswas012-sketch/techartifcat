@@ -24,7 +24,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         return org.springframework.security.core.userdetails.User.builder()
                 .username(userEntityResponse.getUsername())
                 .password(userEntityResponse.getPassword())
-                .roles(userEntityResponse.getRoles().toArray(new String[0]))
+                //.roles(userEntityResponse.getRoles().toArray(new String[0]))
                 .build();
     }
 }

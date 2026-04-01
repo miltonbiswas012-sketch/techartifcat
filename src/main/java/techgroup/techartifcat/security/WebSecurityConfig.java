@@ -38,7 +38,7 @@ public class WebSecurityConfig {
                         //.requestMatchers("/admin/**").hasAllRoles(ADMIN.name(), USER.name())
                         //.requestMatchers(HttpMethod.DELETE, "/admin/**")
                         //.hasAnyAuthority(APPOINTMENT_DELETE.name(), USER_MANAGE.name())
-                        .anyRequest().authenticated()
+                        //.anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
