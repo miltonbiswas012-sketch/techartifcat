@@ -15,8 +15,7 @@ import java.util.List;
 @NoArgsConstructor
 @Builder
 @Table(name = "user_info")
-
-public class UserEntity implements UserDetails {
+public class UserEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -24,12 +23,7 @@ public class UserEntity implements UserDetails {
     private String username;
     private String password;
     private String email;
-    //private List<String> roles;
-
-    @Override
-    public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of();
-    }
+    private List<String> roles;
 }
 
 
