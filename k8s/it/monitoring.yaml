@@ -1,0 +1,59 @@
+---
+# ServiceMonitor for Prometheus (IT)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: techartifcat-monitor
+  namespace: it
+  labels:
+    app: techartifcat
+spec:
+  selector:
+    matchLabels:
+      app: techartifcat
+  endpoints:
+  - port: http
+    path: /actuator/prometheus
+    interval: 30s
+    scrapeTimeout: 10s
+
+---
+# PrometheusRule for alerting (IT)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: techartifcat-alerts
+  namespace: it
+spec:
+  groups:
+  - name: techartifcat.rules
+    interval: 30s
+    rules:
+    - alert: TechartifcatPodDown
+      expr: count(up{job="techartifcat"}) < 2
+      for: 2m
+      annotations:
+        summary: "Techartifcat pods are down"
+        description: "Less than 2 techartifcat pods in {{ $labels.namespace }} are running"
+
+    - alert: HighMemoryUsage
+      expr: container_memory_usage_bytes{pod=~"techartifcat-.*"} / 1024 / 1024 > 800
+      for: 5m
+      annotations:
+        summary: "High memory usage in techartifcat pod"
+        description: "Memory usage is above 800MB"
+
+    - alert: HighCPUUsage
+      expr: rate(container_cpu_usage_seconds_total{pod=~"techartifcat-.*"}[5m]) > 0.7
+      for: 5m
+      annotations:
+        summary: "High CPU usage in techartifcat pod"
+        description: "CPU usage is above 70%"
+
+    - alert: PodRestartingTooOften
+      expr: rate(kube_pod_container_status_restarts_total{pod=~"techartifcat-.*"}[15m]) > 0.1
+      for: 5m
+      annotations:
+        summary: "Techartifcat pod restarting too often"
+        description: "Pod {{ $labels.pod }} is restarting frequently"
+

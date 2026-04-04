@@ -1,0 +1,131 @@
+---
+# ClusterIP Service (internal)
+apiVersion: v1
+kind: Service
+metadata:
+  name: techartifcat
+  namespace: dev
+  labels:
+    app: techartifcat
+    environment: dev
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8585"
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8585
+    targetPort: 8585
+    protocol: TCP
+  selector:
+    app: techartifcat
+    environment: dev
+  sessionAffinity: None
+
+---
+# Headless Service (for StatefulSet if needed in future)
+apiVersion: v1
+kind: Service
+metadata:
+  name: techartifcat-headless
+  namespace: dev
+  labels:
+    app: techartifcat
+    environment: dev
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+  - name: http
+    port: 8585
+    targetPort: 8585
+    protocol: TCP
+  selector:
+    app: techartifcat
+    environment: dev
+
+---
+# LoadBalancer Service (for external access in dev)
+apiVersion: v1
+kind: Service
+metadata:
+  name: techartifcat-lb
+  namespace: dev
+  labels:
+    app: techartifcat
+    environment: dev
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+spec:
+  type: LoadBalancer
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8585
+    protocol: TCP
+  selector:
+    app: techartifcat
+    environment: dev
+  sessionAffinity: None
+  externalTrafficPolicy: Local
+
+---
+# HorizontalPodAutoscaler
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: techartifcat-hpa
+  namespace: dev
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: techartifcat
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 15
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 15
+      - type: Pods
+        value: 2
+        periodSeconds: 15
+      selectPolicy: Max
+
+---
+# PodDisruptionBudget
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: techartifcat-pdb
+  namespace: dev
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: techartifcat
+      environment: dev
+

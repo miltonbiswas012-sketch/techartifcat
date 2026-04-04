@@ -1,0 +1,182 @@
+// Jenkins Pipeline for Integration Testing Environment
+// This Jenkinsfile is used for feature branch and pre-release testing
+
+@Library('techartifcat-shared-library') _
+
+pipeline {
+    agent {
+        kubernetes {
+            yaml '''
+                apiVersion: v1
+                kind: Pod
+                spec:
+                  serviceAccountName: jenkins
+                  containers:
+                  - name: maven
+                    image: maven:3.9-eclipse-temurin-17
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+                  - name: docker
+                    image: docker:24-dind
+                    securityContext:
+                      privileged: true
+                  - name: kubectl
+                    image: bitnami/kubectl:latest
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+                  - name: sonar-scanner
+                    image: sonarsource/sonar-scanner-cli:latest
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+            '''
+        }
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 60, unit: 'MINUTES')
+        timestamps()
+    }
+
+    environment {
+        ENVIRONMENT = 'it'
+        NAMESPACE = 'it'
+        REGISTRY = credentials('docker-registry-url')
+        REGISTRY_CREDENTIALS = credentials('docker-registry-credentials')
+        APP_NAME = 'techartifcat'
+        IMAGE_TAG = "${BUILD_NUMBER}-it"
+        DOCKER_IMAGE = "${REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
+        SONARQUBE_URL = credentials('sonarqube-url')
+        SONARQUBE_TOKEN = credentials('sonarqube-token')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            steps {
+                container('maven') {
+                    sh '''
+                        chmod +x mvnw
+                        ./mvnw clean package -DskipTests -U
+                    '''
+                }
+            }
+        }
+
+        stage('Unit Tests') {
+            steps {
+                container('maven') {
+                    sh './mvnw test'
+                }
+            }
+        }
+
+        stage('Code Quality Analysis') {
+            steps {
+                container('sonar-scanner') {
+                    sh '''
+                        ./mvnw sonar:sonar \
+                          -Dsonar.projectKey=${APP_NAME} \
+                          -Dsonar.sources=src/main/java \
+                          -Dsonar.java.binaries=target/classes \
+                          -Dsonar.host.url=${SONARQUBE_URL} \
+                          -Dsonar.login=${SONARQUBE_TOKEN} || true
+                    '''
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                container('docker') {
+                    sh '''
+                        docker build -t ${DOCKER_IMAGE} \
+                          --build-arg BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ") \
+                          --build-arg VCS_REF=$(git rev-parse --short HEAD) \
+                          --build-arg VERSION=${IMAGE_TAG} \
+                          -f Dockerfile .
+                    '''
+                }
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                container('docker') {
+                    sh '''
+                        echo ${REGISTRY_CREDENTIALS_PSW} | docker login -u ${REGISTRY_CREDENTIALS_USR} --password-stdin ${REGISTRY}
+                        docker push ${DOCKER_IMAGE}
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to IT') {
+            steps {
+                container('kubectl') {
+                    sh '''
+                        kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+                        kubectl apply -f k8s/${NAMESPACE}/namespace.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/configmap-secrets.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/deployment.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/service.yaml
+                        kubectl rollout status deployment/${APP_NAME} -n ${NAMESPACE} --timeout=5m
+                    '''
+                }
+            }
+        }
+
+        stage('Integration Tests') {
+            steps {
+                container('maven') {
+                    sh '''
+                        SERVICE_IP=$(kubectl get svc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.spec.clusterIP}')
+                        ./mvnw verify -Dit.test="**/*IT" \
+                          -Dservice.url=http://${SERVICE_IP}:8585
+                    '''
+                }
+            }
+        }
+
+        stage('Health Check') {
+            steps {
+                container('kubectl') {
+                    sh '''
+                        echo "Waiting for pods to be ready..."
+                        kubectl wait --for=condition=ready pod -l app=${APP_NAME} -n ${NAMESPACE} --timeout=300s
+
+                        echo "Pod Status:"
+                        kubectl get pods -n ${NAMESPACE} -l app=${APP_NAME}
+
+                        echo "Service Status:"
+                        kubectl get svc -n ${NAMESPACE}
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
+        }
+        success {
+            echo 'IT deployment and testing successful!'
+        }
+        failure {
+            echo 'IT deployment or testing failed!'
+        }
+    }
+}
+

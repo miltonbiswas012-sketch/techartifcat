@@ -1,0 +1,17 @@
+target/
+.git/
+.gitignore
+.gitattributes
+.idea/
+.mvn/
+*.iml
+*.log
+.DS_Store
+node_modules/
+.env
+.env.local
+README.md
+HELP.md
+.gradle/
+build/
+
