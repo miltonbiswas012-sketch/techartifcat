@@ -3,6 +3,7 @@ package techgroup.techartifcat.pagination;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
+import techgroup.techartifcat.customfunctionalinterface.EmployeePredicateService;
 import techgroup.techartifcat.dto.paginationdto.Cursor;
 import techgroup.techartifcat.dto.paginationdto.KeysetResponse;
 import techgroup.techartifcat.entity.OrderEntity;
@@ -13,11 +14,15 @@ import java.util.List;
 public class OrderPaginationService {
     @Autowired
     private OrderPaginationRepository orderPaginationRepository;
+    @Autowired
+    EmployeePredicateService employeePredicateService;
 
     private static final int DEFAULT_PAGE_SIZE = 5;
 
     // 🔹 OFFSET Pagination + Sorting + Filtering
     public Page<OrderEntity> getOrders(int page, int size, String sortBy, String direction, String productName) {
+
+        employeePredicateService.filterEmployeesByName();
 
         Sort sort = direction.equalsIgnoreCase("desc")
                 ? Sort.by(sortBy).descending()
