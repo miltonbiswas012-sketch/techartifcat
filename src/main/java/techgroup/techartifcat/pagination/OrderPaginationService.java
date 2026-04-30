@@ -1,10 +1,7 @@
 package techgroup.techartifcat.pagination;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import techgroup.techartifcat.dto.paginationdto.Cursor;
 import techgroup.techartifcat.dto.paginationdto.KeysetResponse;
@@ -20,13 +17,7 @@ public class OrderPaginationService {
     private static final int DEFAULT_PAGE_SIZE = 5;
 
     // 🔹 OFFSET Pagination + Sorting + Filtering
-    public Page<OrderEntity> getOrders(
-            int page,
-            int size,
-            String sortBy,
-            String direction,
-            String productName
-    ) {
+    public Page<OrderEntity> getOrders(int page, int size, String sortBy, String direction, String productName) {
 
         Sort sort = direction.equalsIgnoreCase("desc")
                 ? Sort.by(sortBy).descending()
@@ -37,7 +28,6 @@ public class OrderPaginationService {
         if (productName != null && !productName.isEmpty()) {
             return orderPaginationRepository.findByProductNameContainingIgnoreCase(productName, pageable);
         }
-
         return orderPaginationRepository.findAll(pageable);
     }
 
@@ -68,4 +58,24 @@ public class OrderPaginationService {
 
         return new KeysetResponse<>(orders, nextCursor);
     }
+
+    // Example of Slice-based Pagination (Spring Data)
+    public Slice<OrderEntity> getAllOrdersSlice(int page, int size, String sortBy, String direction) {
+        Sort sort = direction.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+        Pageable pageable = PageRequest.of(page, size, sort);
+        return orderPaginationRepository.findAllSlice(pageable);
+    }
+
+    public Slice<OrderEntity> searchOrdersByProductSlice(String productName, int page, int size, String sortBy, String direction) {
+
+        Sort sort = direction.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+        Pageable pageable = PageRequest.of(page, size, sort);
+
+        return orderPaginationRepository.findSliceByProductName(productName, pageable);
+    }
+
 }
