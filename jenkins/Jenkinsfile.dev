@@ -1,0 +1,149 @@
+// Jenkins Pipeline for Development Environment
+// This Jenkinsfile is used for dev branch deployments
+
+@Library('techartifcat-shared-library') _
+
+pipeline {
+    agent {
+        kubernetes {
+            yaml '''
+                apiVersion: v1
+                kind: Pod
+                spec:
+                  serviceAccountName: jenkins
+                  containers:
+                  - name: maven
+                    image: maven:3.9-eclipse-temurin-17
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+                  - name: docker
+                    image: docker:24-dind
+                    securityContext:
+                      privileged: true
+                  - name: kubectl
+                    image: bitnami/kubectl:latest
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+            '''
+        }
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+        timeout(time: 45, unit: 'MINUTES')
+        timestamps()
+    }
+
+    environment {
+        ENVIRONMENT = 'dev'
+        NAMESPACE = 'dev'
+        REGISTRY = credentials('docker-registry-url')
+        REGISTRY_CREDENTIALS = credentials('docker-registry-credentials')
+        APP_NAME = 'techartifcat'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        DOCKER_IMAGE = "${REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            steps {
+                container('maven') {
+                    sh '''
+                        chmod +x mvnw
+                        ./mvnw clean package -DskipTests -U
+                    '''
+                }
+            }
+        }
+
+        stage('Unit Tests') {
+            steps {
+                container('maven') {
+                    sh './mvnw test'
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                container('docker') {
+                    sh '''
+                        docker build -t ${DOCKER_IMAGE} \
+                          --build-arg BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ") \
+                          --build-arg VCS_REF=$(git rev-parse --short HEAD) \
+                          --build-arg VERSION=${IMAGE_TAG} \
+                          -f Dockerfile .
+                    '''
+                }
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                container('docker') {
+                    sh '''
+                        echo ${REGISTRY_CREDENTIALS_PSW} | docker login -u ${REGISTRY_CREDENTIALS_USR} --password-stdin ${REGISTRY}
+                        docker push ${DOCKER_IMAGE}
+                        docker tag ${DOCKER_IMAGE} ${REGISTRY}/${APP_NAME}:latest
+                        docker push ${REGISTRY}/${APP_NAME}:latest
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to Dev') {
+            steps {
+                container('kubectl') {
+                    sh '''
+                        kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+                        kubectl apply -f k8s/${NAMESPACE}/namespace.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/configmap-secrets.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/deployment.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/service.yaml
+                        kubectl rollout status deployment/${APP_NAME} -n ${NAMESPACE} --timeout=5m
+                    '''
+                }
+            }
+        }
+
+        stage('Health Check') {
+            steps {
+                container('kubectl') {
+                    sh '''
+                        echo "Waiting for pods to be ready..."
+                        kubectl wait --for=condition=ready pod -l app=${APP_NAME} -n ${NAMESPACE} --timeout=300s
+
+                        echo "Pod Status:"
+                        kubectl get pods -n ${NAMESPACE} -l app=${APP_NAME}
+
+                        echo "Service Status:"
+                        kubectl get svc -n ${NAMESPACE}
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
+        }
+        success {
+            echo 'Dev deployment successful!'
+        }
+        failure {
+            echo 'Dev deployment failed!'
+        }
+    }
+}
+

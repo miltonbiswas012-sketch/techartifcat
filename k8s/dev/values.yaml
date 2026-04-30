@@ -1,0 +1,146 @@
+# Dev Environment Values for Helm (if using Helm in future)
+# This file contains all configuration values for the dev environment
+
+replicaCount: 2
+
+image:
+  registry: docker.io
+  repository: your-registry/techartifcat
+  tag: latest
+  pullPolicy: Always
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: "techartifcat-sa"
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8585"
+  prometheus.io/path: "/actuator/prometheus"
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  fsGroup: 1001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+    - ALL
+
+service:
+  type: ClusterIP
+  port: 8585
+  targetPort: 8585
+  annotations: {}
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-staging"
+  hosts:
+  - host: techartifcat-dev.example.com
+    paths:
+    - path: /
+      pathType: Prefix
+  tls:
+  - secretName: techartifcat-dev-tls
+    hosts:
+    - techartifcat-dev.example.com
+
+resources:
+  requests:
+    memory: "256Mi"
+    cpu: "250m"
+  limits:
+    memory: "512Mi"
+    cpu: "500m"
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+nodeSelector:
+  environment: dev
+
+tolerations:
+- key: "workload"
+  operator: "Equal"
+  value: "dev"
+  effect: "NoSchedule"
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        labelSelector:
+          matchExpressions:
+          - key: app
+            operator: In
+            values:
+            - techartifcat
+        topologyKey: kubernetes.io/hostname
+
+# Application Configuration
+app:
+  environment: dev
+  profile: dev
+  port: 8585
+
+# Database Configuration
+database:
+  host: mysql-dev.dev.svc.cluster.local
+  port: 3306
+  name: techdb_dev
+  username: techuser_dev
+  password: dev_secure_password_123
+
+# JWT Configuration
+jwt:
+  secretKey: "dev_jwt_secret_key_for_testing_purpose_only_change_in_production"
+  expiration: 86400000  # 24 hours in milliseconds
+
+# Logging Configuration
+logging:
+  level:
+    root: INFO
+    app: DEBUG
+    springframework: INFO
+    hibernate: DEBUG
+
+# Spring Boot Actuator
+actuator:
+  enabled: true
+  endpoints:
+  - health
+  - info
+  - prometheus
+  - metrics
+
+# Pod Disruption Budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Network Policy
+networkPolicy:
+  enabled: true
+
+# Monitoring
+monitoring:
+  prometheus:
+    enabled: true
+    scrapeInterval: 15s
+

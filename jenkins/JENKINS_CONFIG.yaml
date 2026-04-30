@@ -1,0 +1,131 @@
+# Jenkins Credentials Configuration
+# This file contains all credentials needed for Jenkins pipelines
+
+# Docker Registry Credentials
+# Create in Jenkins: Manage Jenkins > Manage Credentials
+credentials:
+  - id: "docker-registry-credentials"
+    scope: GLOBAL
+    type: UsernamePassword
+    description: "Docker Registry Credentials"
+    username: "${DOCKER_USERNAME}"
+    password: "${DOCKER_PASSWORD}"
+
+  - id: "docker-registry-url"
+    scope: GLOBAL
+    type: SecretText
+    description: "Docker Registry URL"
+    secret: "${DOCKER_REGISTRY_URL}"
+
+# Kubernetes Configurations
+# Upload kubeconfig files for each environment
+  - id: "kubeconfig-dev"
+    scope: GLOBAL
+    type: SecretFile
+    description: "Dev Kubernetes Config"
+    file: "kubeconfig-dev"
+
+  - id: "kubeconfig-it"
+    scope: GLOBAL
+    type: SecretFile
+    description: "IT Kubernetes Config"
+    file: "kubeconfig-it"
+
+  - id: "kubeconfig-production"
+    scope: GLOBAL
+    type: SecretFile
+    description: "Production Kubernetes Config"
+    file: "kubeconfig-production"
+
+# SonarQube Credentials
+  - id: "sonarqube-url"
+    scope: GLOBAL
+    type: SecretText
+    description: "SonarQube URL"
+    secret: "${SONARQUBE_URL}"
+
+  - id: "sonarqube-token"
+    scope: GLOBAL
+    type: SecretText
+    description: "SonarQube Token"
+    secret: "${SONARQUBE_TOKEN}"
+
+# Slack Webhook for Notifications
+  - id: "slack-webhook-dev"
+    scope: GLOBAL
+    type: SecretText
+    description: "Slack Webhook for Dev Notifications"
+    secret: "${SLACK_WEBHOOK_DEV}"
+
+  - id: "slack-webhook-it"
+    scope: GLOBAL
+    type: SecretText
+    description: "Slack Webhook for IT Notifications"
+    secret: "${SLACK_WEBHOOK_IT}"
+
+  - id: "slack-webhook-production"
+    scope: GLOBAL
+    type: SecretText
+    description: "Slack Webhook for Production Notifications"
+    secret: "${SLACK_WEBHOOK_PRODUCTION}"
+
+# GitHub Credentials (if using private repositories)
+  - id: "github-credentials"
+    scope: GLOBAL
+    type: UsernamePassword
+    description: "GitHub Access Token"
+    username: "github"
+    password: "${GITHUB_TOKEN}"
+
+# Email Configuration
+email:
+  smtp-host: "smtp.gmail.com"
+  smtp-port: 587
+  smtp-username: "${JENKINS_EMAIL_USERNAME}"
+  smtp-password: "${JENKINS_EMAIL_PASSWORD}"
+  from-address: "jenkins@example.com"
+
+# Required Environment Variables
+# Set these in Jenkins configuration or in your CI/CD platform
+environment_variables:
+  - DOCKER_USERNAME: "your-docker-username"
+  - DOCKER_PASSWORD: "your-docker-password-or-token"
+  - DOCKER_REGISTRY_URL: "docker.io"
+  - SONARQUBE_URL: "https://sonarqube.example.com"
+  - SONARQUBE_TOKEN: "your-sonarqube-token"
+  - SLACK_WEBHOOK_DEV: "https://hooks.slack.com/services/YOUR/DEV/WEBHOOK"
+  - SLACK_WEBHOOK_IT: "https://hooks.slack.com/services/YOUR/IT/WEBHOOK"
+  - SLACK_WEBHOOK_PRODUCTION: "https://hooks.slack.com/services/YOUR/PROD/WEBHOOK"
+  - GITHUB_TOKEN: "your-github-token"
+  - JENKINS_EMAIL_USERNAME: "your-email@gmail.com"
+  - JENKINS_EMAIL_PASSWORD: "your-email-app-password"
+
+# Jenkins System Configuration
+system_config:
+  # Node Configuration
+  nodes:
+    - name: "kubernetes-agent"
+      labels: "kubernetes docker maven"
+      description: "Kubernetes pod agent"
+
+  # Global Environment Variables
+  global_env:
+    - APP_NAME: "techartifcat"
+    - REGISTRY: "docker.io"
+    - MAVEN_HOME: "/usr/share/maven"
+    - JAVA_HOME: "/usr/local/openjdk-17"
+
+# Pipeline Configuration
+pipeline_config:
+  # Shared Libraries
+  shared_libraries:
+    - name: "techartifcat-shared-library"
+      version: "main"
+      repository: "https://github.com/your-org/jenkins-shared-library.git"
+
+  # Script Approval (if needed)
+  script_approval:
+    - "staticMethod java.lang.String format java.lang.String java.lang.Object[]"
+    - "method java.lang.String startsWith java.lang.String"
+    - "method java.lang.String substring int int"
+

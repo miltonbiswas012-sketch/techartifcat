@@ -1,0 +1,73 @@
+---
+# ServiceMonitor for Prometheus (Production)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: techartifcat-monitor
+  namespace: production
+  labels:
+    app: techartifcat
+spec:
+  selector:
+    matchLabels:
+      app: techartifcat
+  endpoints:
+  - port: http
+    path: /actuator/prometheus
+    interval: 30s
+    scrapeTimeout: 10s
+
+---
+# PrometheusRule for alerting (Production)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: techartifcat-alerts
+  namespace: production
+spec:
+  groups:
+  - name: techartifcat.rules
+    interval: 30s
+    rules:
+    - alert: TechartifcatPodDown
+      expr: count(up{job="techartifcat"}) < 3
+      for: 1m
+      annotations:
+        summary: "CRITICAL: Techartifcat pods are down"
+        description: "Less than 3 techartifcat pods in {{ $labels.namespace }} are running"
+
+    - alert: HighMemoryUsage
+      expr: container_memory_usage_bytes{pod=~"techartifcat-.*"} / 1024 / 1024 > 1600
+      for: 5m
+      annotations:
+        summary: "CRITICAL: High memory usage in techartifcat pod"
+        description: "Memory usage is above 1600MB in pod {{ $labels.pod }}"
+
+    - alert: HighCPUUsage
+      expr: rate(container_cpu_usage_seconds_total{pod=~"techartifcat-.*"}[5m]) > 0.8
+      for: 5m
+      annotations:
+        summary: "CRITICAL: High CPU usage in techartifcat pod"
+        description: "CPU usage is above 80% in pod {{ $labels.pod }}"
+
+    - alert: PodRestartingTooOften
+      expr: rate(kube_pod_container_status_restarts_total{pod=~"techartifcat-.*"}[15m]) > 0.05
+      for: 5m
+      annotations:
+        summary: "CRITICAL: Techartifcat pod restarting too often"
+        description: "Pod {{ $labels.pod }} is restarting frequently"
+
+    - alert: DeploymentReplicasMismatch
+      expr: kube_deployment_spec_replicas{deployment="techartifcat"} != kube_deployment_status_replicas_available{deployment="techartifcat"}
+      for: 2m
+      annotations:
+        summary: "CRITICAL: Deployment replicas mismatch"
+        description: "Techartifcat deployment replicas do not match desired count"
+
+    - alert: ServiceEndpointDown
+      expr: count(kube_service_labels{service="techartifcat"}) > 0 and count(kube_endpoint_addresses{endpoint="techartifcat"}) == 0
+      for: 1m
+      annotations:
+        summary: "CRITICAL: Service has no available endpoints"
+        description: "Techartifcat service has no available endpoints"
+

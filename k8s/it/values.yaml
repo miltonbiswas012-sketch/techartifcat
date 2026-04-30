@@ -1,0 +1,144 @@
+# IT Environment Values for Helm
+replicaCount: 3
+
+image:
+  registry: docker.io
+  repository: your-registry/techartifcat
+  tag: latest
+  pullPolicy: Always
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: "techartifcat-sa"
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8585"
+  prometheus.io/path: "/actuator/prometheus"
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  fsGroup: 1001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+    - ALL
+
+service:
+  type: ClusterIP
+  port: 8585
+  targetPort: 8585
+  annotations: {}
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  hosts:
+  - host: techartifcat-it.example.com
+    paths:
+    - path: /
+      pathType: Prefix
+  tls:
+  - secretName: techartifcat-it-tls
+    hosts:
+    - techartifcat-it.example.com
+
+resources:
+  requests:
+    memory: "512Mi"
+    cpu: "500m"
+  limits:
+    memory: "1024Mi"
+    cpu: "1000m"
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 65
+  targetMemoryUtilizationPercentage: 75
+
+nodeSelector:
+  environment: it
+
+tolerations:
+- key: "workload"
+  operator: "Equal"
+  value: "it"
+  effect: "NoSchedule"
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        labelSelector:
+          matchExpressions:
+          - key: app
+            operator: In
+            values:
+            - techartifcat
+        topologyKey: kubernetes.io/hostname
+
+# Application Configuration
+app:
+  environment: it
+  profile: it
+  port: 8585
+
+# Database Configuration
+database:
+  host: mysql-it.it.svc.cluster.local
+  port: 3306
+  name: techdb_it
+  username: techuser_it
+  password: it_secure_password_456
+
+# JWT Configuration
+jwt:
+  secretKey: "it_jwt_secret_key_for_integration_testing_change_in_production"
+  expiration: 86400000  # 24 hours
+
+# Logging Configuration
+logging:
+  level:
+    root: INFO
+    app: DEBUG
+    springframework: WARN
+    hibernate: INFO
+
+# Spring Boot Actuator
+actuator:
+  enabled: true
+  endpoints:
+  - health
+  - info
+  - prometheus
+  - metrics
+
+# Pod Disruption Budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+# Network Policy
+networkPolicy:
+  enabled: true
+
+# Monitoring
+monitoring:
+  prometheus:
+    enabled: true
+    scrapeInterval: 15s
+

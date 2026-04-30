@@ -1,0 +1,52 @@
+---
+# ServiceMonitor for Prometheus (Dev)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: techartifcat-monitor
+  namespace: dev
+  labels:
+    app: techartifcat
+spec:
+  selector:
+    matchLabels:
+      app: techartifcat
+  endpoints:
+  - port: http
+    path: /actuator/prometheus
+    interval: 30s
+    scrapeTimeout: 10s
+
+---
+# PrometheusRule for alerting (Dev)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: techartifcat-alerts
+  namespace: dev
+spec:
+  groups:
+  - name: techartifcat.rules
+    interval: 30s
+    rules:
+    - alert: TechartifcatPodDown
+      expr: count(up{job="techartifcat"}) < 1
+      for: 2m
+      annotations:
+        summary: "Techartifcat pod is down"
+        description: "Techartifcat pod in {{ $labels.namespace }} is down"
+
+    - alert: HighMemoryUsage
+      expr: container_memory_usage_bytes{pod=~"techartifcat-.*"} / 1024 / 1024 > 400
+      for: 5m
+      annotations:
+        summary: "High memory usage in techartifcat pod"
+        description: "Memory usage is above 400MB"
+
+    - alert: HighCPUUsage
+      expr: rate(container_cpu_usage_seconds_total{pod=~"techartifcat-.*"}[5m]) > 0.4
+      for: 5m
+      annotations:
+        summary: "High CPU usage in techartifcat pod"
+        description: "CPU usage is above 40%"
+

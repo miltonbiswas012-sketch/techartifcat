@@ -1,0 +1,231 @@
+// Jenkins Pipeline for Production Environment
+// This Jenkinsfile is used for main branch and release deployments with approval gates
+
+@Library('techartifcat-shared-library') _
+
+pipeline {
+    agent {
+        kubernetes {
+            yaml '''
+                apiVersion: v1
+                kind: Pod
+                spec:
+                  serviceAccountName: jenkins
+                  securityContext:
+                    runAsNonRoot: true
+                    runAsUser: 1000
+                  containers:
+                  - name: maven
+                    image: maven:3.9-eclipse-temurin-17
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+                  - name: docker
+                    image: docker:24-dind
+                    securityContext:
+                      privileged: true
+                  - name: kubectl
+                    image: bitnami/kubectl:latest
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+                  - name: helm
+                    image: alpine/helm:latest
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+                  - name: trivy
+                    image: aquasec/trivy:latest
+                    command:
+                    - sleep
+                    args:
+                    - 99999
+            '''
+        }
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+        timeout(time: 120, unit: 'MINUTES')
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        ENVIRONMENT = 'production'
+        NAMESPACE = 'production'
+        REGISTRY = credentials('docker-registry-url')
+        REGISTRY_CREDENTIALS = credentials('docker-registry-credentials')
+        APP_NAME = 'techartifcat'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        DOCKER_IMAGE = "${REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
+        SONARQUBE_URL = credentials('sonarqube-url')
+        SONARQUBE_TOKEN = credentials('sonarqube-token')
+        SLACK_WEBHOOK = credentials('slack-webhook-production')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            steps {
+                container('maven') {
+                    sh '''
+                        chmod +x mvnw
+                        ./mvnw clean package -DskipTests -U
+                    '''
+                }
+            }
+        }
+
+        stage('Unit Tests') {
+            steps {
+                container('maven') {
+                    sh './mvnw test'
+                }
+            }
+        }
+
+        stage('Code Quality Analysis') {
+            steps {
+                container('maven') {
+                    sh '''
+                        ./mvnw sonar:sonar \
+                          -Dsonar.projectKey=${APP_NAME} \
+                          -Dsonar.sources=src/main/java \
+                          -Dsonar.java.binaries=target/classes \
+                          -Dsonar.host.url=${SONARQUBE_URL} \
+                          -Dsonar.login=${SONARQUBE_TOKEN}
+                    '''
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                container('docker') {
+                    sh '''
+                        docker build -t ${DOCKER_IMAGE} \
+                          --build-arg BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ") \
+                          --build-arg VCS_REF=$(git rev-parse --short HEAD) \
+                          --build-arg VERSION=${IMAGE_TAG} \
+                          -f Dockerfile .
+                    '''
+                }
+            }
+        }
+
+        stage('Security Scan - Trivy') {
+            steps {
+                container('trivy') {
+                    sh '''
+                        trivy image --severity HIGH,CRITICAL \
+                          --exit-code 0 \
+                          ${DOCKER_IMAGE} || true
+                    '''
+                }
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                container('docker') {
+                    sh '''
+                        echo ${REGISTRY_CREDENTIALS_PSW} | docker login -u ${REGISTRY_CREDENTIALS_USR} --password-stdin ${REGISTRY}
+                        docker push ${DOCKER_IMAGE}
+                        docker tag ${DOCKER_IMAGE} ${REGISTRY}/${APP_NAME}:latest
+                        docker push ${REGISTRY}/${APP_NAME}:latest
+                    '''
+                }
+            }
+        }
+
+        stage('Approval for Production Deployment') {
+            steps {
+                timeout(time: 24, unit: 'HOURS') {
+                    input(
+                        id: 'ProdDeployApproval',
+                        message: 'Approve Production Deployment?',
+                        ok: 'Deploy',
+                        submitter: 'devops-team'
+                    )
+                }
+            }
+        }
+
+        stage('Deploy to Production') {
+            steps {
+                container('kubectl') {
+                    sh '''
+                        kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+                        kubectl apply -f k8s/${NAMESPACE}/namespace.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/configmap-secrets.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/deployment.yaml
+                        kubectl apply -f k8s/${NAMESPACE}/service.yaml
+                        kubectl rollout status deployment/${APP_NAME} -n ${NAMESPACE} --timeout=10m
+                    '''
+                }
+            }
+        }
+
+        stage('Health Check & Validation') {
+            steps {
+                container('kubectl') {
+                    sh '''
+                        echo "Waiting for pods to be ready..."
+                        kubectl wait --for=condition=ready pod -l app=${APP_NAME} -n ${NAMESPACE} --timeout=600s
+
+                        echo "Pod Status:"
+                        kubectl get pods -n ${NAMESPACE} -l app=${APP_NAME}
+
+                        echo "Service Status:"
+                        kubectl get svc -n ${NAMESPACE}
+
+                        echo "Deployment Status:"
+                        kubectl describe deployment ${APP_NAME} -n ${NAMESPACE}
+                    '''
+                }
+            }
+        }
+
+        stage('Smoke Tests') {
+            steps {
+                container('maven') {
+                    sh '''
+                        SERVICE_IP=$(kubectl get svc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.spec.clusterIP}')
+                        ./mvnw verify -Dit.test="**/*SmokeTest" \
+                          -Dservice.url=http://${SERVICE_IP}:8585 || true
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
+        }
+        success {
+            sh '''
+                curl -X POST ${SLACK_WEBHOOK} \
+                  -H 'Content-Type: application/json' \
+                  -d '{"text":"✅ Production Deployment Successful - Build #${BUILD_NUMBER}"}'
+            '''
+        }
+        failure {
+            sh '''
+                curl -X POST ${SLACK_WEBHOOK} \
+                  -H 'Content-Type: application/json' \
+                  -d '{"text":"❌ Production Deployment Failed - Build #${BUILD_NUMBER}. Check <${BUILD_URL}|logs>"}'
+            '''
+        }
+    }
+}
+

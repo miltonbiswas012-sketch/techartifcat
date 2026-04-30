@@ -1,0 +1,188 @@
+# Production Environment Values for Helm
+replicaCount: 5
+
+image:
+  registry: docker.io
+  repository: your-registry/techartifcat
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+- name: regcred
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: "techartifcat-sa"
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8585"
+  prometheus.io/path: "/actuator/prometheus"
+  seccomp.security.alpha.kubernetes.io/pod: 'runtime/default'
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  fsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+    - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+service:
+  type: ClusterIP
+  port: 8585
+  targetPort: 8585
+  sessionAffinity: ClientIP
+  annotations: {}
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/enable-modsecurity: "true"
+  hosts:
+  - host: techartifcat.example.com
+    paths:
+    - path: /
+      pathType: Prefix
+  - host: api.techartifcat.example.com
+    paths:
+    - path: /
+      pathType: Prefix
+  tls:
+  - secretName: techartifcat-prod-tls
+    hosts:
+    - techartifcat.example.com
+    - api.techartifcat.example.com
+
+resources:
+  requests:
+    memory: "1024Mi"
+    cpu: "1000m"
+  limits:
+    memory: "2048Mi"
+    cpu: "2000m"
+
+autoscaling:
+  enabled: true
+  minReplicas: 5
+  maxReplicas: 20
+  targetCPUUtilizationPercentage: 60
+  targetMemoryUtilizationPercentage: 70
+
+nodeSelector:
+  environment: production
+  workload: compute-intensive
+
+tolerations:
+- key: "workload"
+  operator: "Equal"
+  value: "production"
+  effect: "NoSchedule"
+- key: "compute"
+  operator: "Equal"
+  value: "intensive"
+  effect: "NoSchedule"
+
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+    - labelSelector:
+        matchExpressions:
+        - key: app
+          operator: In
+          values:
+          - techartifcat
+      topologyKey: kubernetes.io/hostname
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: environment
+          operator: In
+          values:
+          - production
+
+# Application Configuration
+app:
+  environment: production
+  profile: prod
+  port: 8585
+
+# Database Configuration
+database:
+  host: mysql-prod.production.svc.cluster.local
+  port: 3306
+  name: techdb_prod
+  username: techuser_prod
+  password: prod_super_secure_password_789_change_regularly
+  ssl: true
+
+# JWT Configuration
+jwt:
+  secretKey: "prod_jwt_secret_key_highly_secure_for_production_change_regularly"
+  expiration: 3600000  # 1 hour in milliseconds
+
+# Logging Configuration
+logging:
+  level:
+    root: WARN
+    app: INFO
+    springframework: WARN
+    hibernate: WARN
+
+# Spring Boot Actuator
+actuator:
+  enabled: true
+  endpoints:
+  - health
+  - info
+  - prometheus
+  - metrics
+
+# Pod Disruption Budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 3
+
+# Network Policy
+networkPolicy:
+  enabled: true
+  denyAllIngress: true
+
+# Monitoring
+monitoring:
+  prometheus:
+    enabled: true
+    scrapeInterval: 30s
+
+# Backup and Disaster Recovery
+backup:
+  enabled: true
+  schedule: "0 2 * * *"
+  retention: 30
+
+# Security
+security:
+  tls: true
+  corsEnabled: true
+  corsOrigins:
+  - https://example.com
+  wafEnabled: true
+  rateLimitPerMinute: 100
+

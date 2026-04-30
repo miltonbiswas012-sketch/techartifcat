@@ -1,0 +1,96 @@
+---
+# Namespace creation for IT environment
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: it
+  labels:
+    name: it
+    environment: integration-testing
+    managed-by: terraform
+
+---
+# Service Account
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: techartifcat-sa
+  namespace: it
+  labels:
+    app: techartifcat
+
+---
+# Role for techartifcat deployment
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: techartifcat-role
+  namespace: it
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+
+---
+# RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: techartifcat-rolebinding
+  namespace: it
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: techartifcat-role
+subjects:
+- kind: ServiceAccount
+  name: techartifcat-sa
+  namespace: it
+
+---
+# NetworkPolicy for IT environment
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: techartifcat-network-policy
+  namespace: it
+spec:
+  podSelector:
+    matchLabels:
+      app: techartifcat
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: it
+    - podSelector:
+        matchLabels:
+          role: frontend
+    ports:
+    - protocol: TCP
+      port: 8585
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: it
+    ports:
+    - protocol: TCP
+      port: 3306
+  - to:
+    - podSelector: {}
+    ports:
+    - protocol: TCP
+      port: 53
+    - protocol: UDP
+      port: 53
+
