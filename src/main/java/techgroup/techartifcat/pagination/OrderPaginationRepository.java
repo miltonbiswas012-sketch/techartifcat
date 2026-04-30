@@ -2,6 +2,7 @@ package techgroup.techartifcat.pagination;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -35,4 +36,16 @@ public interface OrderPaginationRepository extends JpaRepository<OrderEntity, Lo
             @Param("lastId") Long lastId,
             Pageable pageable
     );
+
+    // Example of Slice-based Pagination (Spring Data)
+
+    @Query("SELECT o FROM OrderEntity o")
+    Slice<OrderEntity> findAllSlice(Pageable pageable);
+
+    Slice<OrderEntity> findSliceByProductName(
+            String productName,
+            Pageable pageable
+    );
 }
+
+
